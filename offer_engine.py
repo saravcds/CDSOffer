@@ -564,7 +564,7 @@ def docx_bytes_to_pdf(docx_bytes: bytes, stem: str) -> bytes:
 # Offer register (keeps doc IDs unique across cycles)
 # ---------------------------------------------------------------------------
 REGISTER_COLS = ["Doc ID", "Year", "Seq", "Employee Name", "Designation", "Annual CTC", "Basic (Yearly)",
-                 "Letter Date", "Joining Date", "File Name", "Generated On", "Status", "Remarks"]
+                 "Letter Date", "Joining Date", "File Name", "Generated On", "Status", "Remarks", "Address"]
 
 
 def make_doc_id(year: int, seq: int, prefix: str = DOC_ID_PREFIX) -> str:
@@ -604,15 +604,21 @@ class Register:
     def add(self, entries: list[dict]):
         wb = openpyxl.load_workbook(self.path)
         ws = wb["Register"]
+        # older registers may lack newer columns (e.g. Address): add their headers
+        hdr = [c.value for c in ws[1]]
+        for col in REGISTER_COLS:
+            if col not in hdr:
+                ws.cell(1, len(hdr) + 1, col)
+                hdr.append(col)
         existing = {r[0].value: r[0].row for r in ws.iter_rows(min_row=2) if r[0].value}
         for e in entries:
-            vals = [e.get(c) for c in REGISTER_COLS]
+            vals = [e.get(c) for c in hdr]
             if e["Doc ID"] in existing:  # re-issue: overwrite the row
                 for ci, v in enumerate(vals, start=1):
                     ws.cell(existing[e["Doc ID"]], ci, v)
             else:
                 ws.append(vals)
-        widths = [24, 7, 6, 30, 32, 13, 14, 14, 14, 50, 18, 12, 40]
+        widths = [24, 7, 6, 30, 32, 13, 14, 14, 14, 50, 18, 12, 40, 40]
         for i, w in enumerate(widths):
             ws.column_dimensions[openpyxl.utils.get_column_letter(i + 1)].width = w
         wb.save(self.path)
@@ -626,4 +632,5 @@ def register_entry(emp: Employee, doc_id: str, year: int, seq: int, letter_date:
         "Letter Date": letter_date, "Joining Date": joining_date, "File Name": file_name,
         "Generated On": datetime.now().strftime("%Y-%m-%d %H:%M"), "Status": status,
         "Remarks": "; ".join(emp.flags),
+        "Address": "\n".join(emp.address_lines),
     }

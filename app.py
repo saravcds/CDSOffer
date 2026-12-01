@@ -205,12 +205,33 @@ with tab2:
             st.error(str(ex))
             emps = []
         if emps:
-            start = st.number_input("Start number", min_value=1, value=reg.next_seq(year), step=1,
+            mode = st.radio("What are you doing?", ["New offers (next free numbers)",
+                                                    "Re-issue (keep each employee's existing ID)"],
+                            help="Re-issue finds each employee in the register by name and reuses their ID.")
+            reissue = mode.startswith("Re-issue")
+            reg_rows = reg.rows()
+            used = {r["Doc ID"] for r in reg_rows}
+            by_name = {}
+            for r in reg_rows:  # latest entry per employee name wins
+                if r.get("Employee Name"):
+                    by_name[" ".join(str(r["Employee Name"]).lower().split())] = r
+            start = st.number_input("Start number for new IDs", min_value=1, value=reg.next_seq(year), step=1,
                                     help="Taken from the register. Change only if you know why.")
-            used = {r["Doc ID"] for r in reg.rows()}
+            ids, kinds, nxt = [], [], int(start)
+            for e in emps:
+                hit = by_name.get(" ".join(e.name.lower().split())) if reissue else None
+                if hit:
+                    ids.append(hit["Doc ID"]); kinds.append("Re-issue")
+                else:
+                    ids.append(make_doc_id(year, nxt)); kinds.append("New ID"); nxt += 1
+            if reissue:
+                n_new = kinds.count("New ID")
+                st.info(f"{kinds.count('Re-issue')} employees matched in the register and keep their ID."
+                        + (f" {n_new} not found: they get new IDs (check the names match)." if n_new else ""))
             df = pd.DataFrame([{
                 "Generate": e.ctc is not None,
-                "Doc ID": make_doc_id(year, int(start) + i),
+                "Doc ID": ids[i],
+                "Type": kinds[i],
                 "Employee Name": e.name,
                 "Dear ...": e.salutation,
                 "Designation": e.designation,
@@ -222,24 +243,26 @@ with tab2:
             st.caption(f"{len(df)} employees · {sum(bool(f) for f in df['Flags'])} with flags. "
                        "You can edit cells before generating.")
             edited = st.data_editor(df, hide_index=True, width="stretch", num_rows="fixed",
-                                    disabled=["Doc ID", "Flags"],
+                                    disabled=["Doc ID", "Type", "Flags"],
                                     column_config={"Annual CTC": st.column_config.NumberColumn(format="%d"),
                                                    "Joining Date": st.column_config.DateColumn(format="DD/MM/YYYY")})
             sel = edited[edited["Generate"]]
-            clash = [d for d in sel["Doc ID"] if d in used]
+            clash = [d for d, k in zip(sel["Doc ID"], sel["Type"]) if k == "New ID" and d in used]
+            dupes = sel["Doc ID"][sel["Doc ID"].duplicated()].tolist()
             if clash:
-                st.error(f"These IDs are already in the register: {', '.join(clash[:5])}... Change the start number.")
-            if st.button(f"Generate {len(sel)} letters", type="primary", disabled=bool(clash) or sel.empty):
+                st.error(f"These new IDs are already in the register: {', '.join(clash[:5])}... Change the start number.")
+            if dupes:
+                st.error(f"The same ID appears twice: {', '.join(dupes[:5])}. Two rows have the same employee name.")
+            if st.button(f"Generate {len(sel)} letters", type="primary", disabled=bool(clash) or bool(dupes) or sel.empty):
                 bar = st.progress(0.0)
                 zbuf = io.BytesIO()
                 entries, docx_paths = [], []
                 folder = OUTPUT_DIR / f"{letter_date:%Y-%m}"
                 (folder / "Word").mkdir(parents=True, exist_ok=True)
-                # number sequentially over selected rows only
                 with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as z:
                     for n, (_, r) in enumerate(sel.iterrows()):
-                        seq = int(start) + n
-                        doc_id = make_doc_id(year, seq)
+                        doc_id = r["Doc ID"]
+                        id_year, seq = (int(x) for x in doc_id.rsplit("/", 2)[-2:])
                         doj_r = r["Joining Date"] if isinstance(r["Joining Date"], date) else default_doj
                         emp = employee_from_row(r["Employee Name"], r["Annual CTC"], r["Designation"],
                                                 str(r["Address (use | for new line)"] or "").replace("|", "\n"),
@@ -250,8 +273,9 @@ with tab2:
                         p.write_bytes(dx)
                         docx_paths.append(p)
                         z.writestr(f"Word/{fname}.docx", dx)
-                        entries.append(register_entry(emp, doc_id, year, seq, letter_date, doj_r, fname,
-                                                      "Issued - check flags" if emp.flags else "Issued"))
+                        status = "Re-issued" if r["Type"] == "Re-issue" else "Issued"
+                        entries.append(register_entry(emp, doc_id, id_year, seq, letter_date, doj_r, fname,
+                                                      status + (" - check flags" if emp.flags else "")))
                         bar.progress((n + 1) / len(sel) * (0.5 if make_pdf else 1))
                     if make_pdf:
                         try:
@@ -288,7 +312,7 @@ with tab3:
             r_name = st.text_input("Employee name", cur["Employee Name"])
             r_sal = st.text_input("Dear ...", salutation_name(cur["Employee Name"]))
             r_des = st.text_input("Designation", cur["Designation"])
-            r_addr = st.text_area("Address (one line per row)")
+            r_addr = st.text_area("Address (one line per row)", value=str(cur.get("Address") or ""))
             r_ctc = st.text_input("Annual CTC", str(int(cur["Annual CTC"] or 0)))
             r_doj = st.date_input("Joining date", value=cur["Joining Date"] or default_doj, format="DD/MM/YYYY")
             go = st.form_submit_button("Re-issue")
