@@ -27,18 +27,19 @@ from docx.oxml.ns import qn
 from docx.shared import Inches
 
 # ---------------------------------------------------------------------------
-# Salary structure (mirrors the "Salary Structure" sheet in Emp Details - Offers 2)
+# Salary structure (mirrors the "New" sheet in CDS_Salary_Structure.xlsx, Dec 2026)
 #   Basic      = CTC * 50%
 #   HRA        = Basic * 40%
-#   PF (Er)    = 21,600 fixed
-#   Gratuity   = Basic * 15 / 26 / 12
-#   Prof. Tax  = 2,400 fixed
-#   Additional = CTC - (Basic + HRA + PF + Gratuity + PT)   (balancing figure)
+#   PF (Er)    = 12% of Basic, Basic capped at 3,00,000 (so max 36,000 a year)
+#   Prof. Tax  = 2,400 fixed (200 a month)
+#   Additional = CTC - (Basic + HRA + PF + PT)   (balancing figure, so A + B = CTC)
 #   Monthly    = Yearly / 12
+# Gratuity and the Employee EPF row were removed from the structure.
 # ---------------------------------------------------------------------------
 BASIC_PCT = 0.50
 HRA_PCT_OF_BASIC = 0.40
-PF_EMPLOYER_YEARLY = 21600
+PF_RATE = 0.12
+PF_BASIC_CAP_YEARLY = 300000
 PROF_TAX_YEARLY = 2400
 
 DOC_ID_PREFIX = "CDSA/HR/APPT"
@@ -50,7 +51,6 @@ ROW_ORDER = [
     ("additional", "Additional Allowance"),
     ("total_a", "Total (A)"),
     ("pf", "PF Employer Contribution"),
-    ("gratuity", "Gratuity"),
     ("pt", "Professional Tax"),
     ("total_b", "Total (B)"),
     ("ctc", "Cost to Company (A + B)"),
@@ -62,19 +62,17 @@ def calc_breakup(ctc: float) -> dict:
     ctc = round(float(ctc))
     basic = round(ctc * BASIC_PCT)
     hra = round(basic * HRA_PCT_OF_BASIC)
-    pf = PF_EMPLOYER_YEARLY
-    gratuity = round(basic * 15 / 26 / 12)
+    pf = round(min(basic, PF_BASIC_CAP_YEARLY) * PF_RATE)
     pt = PROF_TAX_YEARLY
-    additional = ctc - (basic + hra + pf + gratuity + pt)
+    additional = ctc - (basic + hra + pf + pt)
     yearly = {
         "basic": basic,
         "hra": hra,
         "additional": additional,
         "total_a": basic + hra + additional,
         "pf": pf,
-        "gratuity": gratuity,
         "pt": pt,
-        "total_b": pf + gratuity + pt,
+        "total_b": pf + pt,
         "ctc": ctc,
     }
     # Monthly = Yearly / 12 per row, same as the Excel sheet
@@ -489,11 +487,31 @@ def fill_letter(template_path: str | os.PathLike, emp: Employee, doc_id: str, le
     # headers: template had them swapped; Yearly first, then Monthly
     _cell_set(ann.cell(4, 2), "Compensation (Yearly)")
     _cell_set(ann.cell(4, 3), "Compensation (Monthly)")
-    row_map = {5: "basic", 6: "hra", 7: "additional", 8: "total_a", 10: "pf", 11: "gratuity",
-               12: "pt", 13: "total_b", 14: "ctc"}
-    for r_i, key in row_map.items():
-        _cell_set(ann.cell(r_i, 2), inr(b["yearly"][key]))
-        _cell_set(ann.cell(r_i, 3), inr(b["monthly"][key]))
+    # The template still has a Gratuity row: remove it. Give the Professional Tax value cells the
+    # top border the Gratuity row had, otherwise the column lines render out of alignment.
+    rows_now = list(ann.rows)
+    grat = next((r for r in rows_now if r.cells[0].text.strip() == "Gratuity"), None)
+    ptr = next((r for r in rows_now if r.cells[0].text.strip() == "Professional Tax"), None)
+    if grat is not None and "Gratuity" not in dict((l, k) for k, l in ROW_ORDER):
+        grat._tr.getparent().remove(grat._tr)
+        if ptr is not None:
+            for tc in ptr._tr.tc_lst[1:]:
+                borders = tc.tcPr.find(qn("w:tcBorders"))
+                top = borders.find(qn("w:top")) if borders is not None else None
+                if top is not None:
+                    for k, v in (("w:val", "single"), ("w:sz", "4"), ("w:space", "0"), ("w:color", "auto")):
+                        top.set(qn(k), v)
+
+    # fill rows by their label
+    labels = {label: key for key, label in ROW_ORDER}
+    for row in list(ann.rows)[5:]:
+        label = row.cells[0].text.strip()
+        if label in labels:
+            key = labels[label]
+            _cell_set(row.cells[2], inr(b["yearly"][key]))
+            _cell_set(row.cells[3], inr(b["monthly"][key]))
+        elif label and label != "Statutory Benefits":
+            row._tr.getparent().remove(row._tr)
 
     buf = io.BytesIO()
     doc.save(buf)

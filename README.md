@@ -18,10 +18,9 @@ PDFs are made with MS Word (via docx2pdf). If Word is not installed, install Lib
 |---|---|
 | Basic | CTC × 50% |
 | HRA | Basic × 40% |
-| PF Employer | 21,600 / year (fixed) |
-| Gratuity | Basic × 15 / 26 / 12 |
+| PF Employer | 12% of Basic, Basic capped at 3,00,000 (max 36,000 / year) |
 | Professional Tax | 2,400 / year |
-| Additional Allowance | CTC − (Basic + HRA + PF + Gratuity + PT) |
+| Additional Allowance | CTC − (Basic + HRA + PF + PT) |
 | Monthly | Yearly ÷ 12, rounded per row |
 
 To change a rule, edit the constants at the top of `offer_engine.py`.

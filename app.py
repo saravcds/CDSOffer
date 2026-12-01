@@ -312,5 +312,5 @@ with tab4:
     v = parse_ctc(t)
     if v:
         st.dataframe(breakup_df(v), hide_index=True)
-        st.caption("Basic = 50% of CTC · HRA = 40% of Basic · PF 21,600 fixed · Gratuity = Basic × 15/26/12 · "
-                   "PT 2,400 · Additional Allowance = balancing figure")
+        st.caption("Basic = 50% of CTC · HRA = 40% of Basic · PF Employer = 12% of Basic (Basic capped at "
+                   "3,00,000, so max 36,000/yr) · PT 2,400 · Additional Allowance = balancing figure")

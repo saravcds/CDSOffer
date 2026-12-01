@@ -36,7 +36,7 @@ def write_review(emps, ids, path: Path, letter_date: date):
     for e, did in zip(emps, ids):
         if e.ctc is None:
             ws.append([did, e.name, e.salutation, e.designation, "\n".join(e.address_lines), None]
-                      + [None] * 18 + ["", "; ".join(e.flags), e.source_row])
+                      + [None] * (2 * len(ROW_ORDER)) + ["", "; ".join(e.flags), e.source_row])
         else:
             b = e.breakup
             y, m = b["yearly"], b["monthly"]
@@ -48,12 +48,12 @@ def write_review(emps, ids, path: Path, letter_date: date):
         for c in ws[r]:
             c.alignment = Alignment(wrap_text=True, vertical="top")
             c.border = Border(top=thin, bottom=thin, left=thin, right=thin)
-            if isinstance(c.value, (int, float)) and c.column >= 6 and c.column <= 24:
+            if isinstance(c.value, (int, float)) and c.column >= 6 and c.column <= 6 + 2 * len(ROW_ORDER):
                 c.number_format = "#,##,##0"
         if e.flags:
             for c in ws[r]:
                 c.fill = flag
-    widths = [24, 28, 22, 30, 42, 13] + [13] * 18 + [9, 40, 8]
+    widths = [24, 28, 22, 30, 42, 13] + [13] * (2 * len(ROW_ORDER)) + [9, 40, 8]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
     ws.freeze_panes = "C2"
@@ -65,10 +65,9 @@ def write_review(emps, ids, path: Path, letter_date: date):
         ["Component", "Formula (same as 'Salary Structure' sheet)"],
         ["Basic Salary", "CTC x 50%"],
         ["House Rent Allowance", "Basic x 40%"],
-        ["PF Employer Contribution", "21,600 per year (fixed)"],
-        ["Gratuity", "Basic x 15 / 26 / 12"],
+        ["PF Employer Contribution", "12% of Basic, Basic capped at 3,00,000 (max 36,000 per year)"],
         ["Professional Tax", "2,400 per year (fixed)"],
-        ["Additional Allowance", "CTC - (Basic + HRA + PF + Gratuity + PT)  -> balancing figure"],
+        ["Additional Allowance", "CTC - (Basic + HRA + PF + PT)  -> balancing figure"],
         ["Monthly", "Yearly / 12, rounded to whole rupees per row"],
         ["Letter / joining / w.e.f. date", letter_date.strftime("%d %B %Y")],
         ["Generated on", datetime.now().strftime("%d %b %Y %H:%M")],
