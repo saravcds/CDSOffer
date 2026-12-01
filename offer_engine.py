@@ -30,11 +30,14 @@ from docx.shared import Inches
 # Salary structure (mirrors the "New" sheet in CDS_Salary_Structure.xlsx, Dec 2026)
 #   Basic      = CTC * 50%
 #   HRA        = Basic * 40%
-#   PF (Er)    = 12% of Basic, Basic capped at 3,00,000 (so max 36,000 a year)
+#   Emp. EPF   = 12% of Basic, Basic capped at 3,00,000 (so max 36,000 a year)
+#   PF (Er)    = same as Employee EPF
 #   Prof. Tax  = 2,400 fixed (200 a month)
-#   Additional = CTC - (Basic + HRA + PF + PT)   (balancing figure, so A + B = CTC)
+#   Additional = CTC - (Basic + HRA + PF + PT + Employee EPF)
+#   Total (A)  = Basic + HRA + Additional   (Employee EPF shown but not added, as in the sheet)
+#   Total (B)  = PF + PT
 #   Monthly    = Yearly / 12
-# Gratuity and the Employee EPF row were removed from the structure.
+# Gratuity was removed from the structure.
 # ---------------------------------------------------------------------------
 BASIC_PCT = 0.50
 HRA_PCT_OF_BASIC = 0.40
@@ -49,6 +52,7 @@ ROW_ORDER = [
     ("basic", "Basic Salary"),
     ("hra", "House Rent Allowance"),
     ("additional", "Additional Allowance"),
+    ("epf", "Employee EPF"),
     ("total_a", "Total (A)"),
     ("pf", "PF Employer Contribution"),
     ("pt", "Professional Tax"),
@@ -58,17 +62,19 @@ ROW_ORDER = [
 
 
 def calc_breakup(ctc: float) -> dict:
-    """Return yearly and monthly components (whole rupees). CTC always ties exactly."""
+    """Return yearly and monthly components (whole rupees), following the CDS salary sheet."""
     ctc = round(float(ctc))
     basic = round(ctc * BASIC_PCT)
     hra = round(basic * HRA_PCT_OF_BASIC)
-    pf = round(min(basic, PF_BASIC_CAP_YEARLY) * PF_RATE)
+    epf = round(min(basic, PF_BASIC_CAP_YEARLY) * PF_RATE)
+    pf = epf
     pt = PROF_TAX_YEARLY
-    additional = ctc - (basic + hra + pf + pt)
+    additional = ctc - (basic + hra + pf + pt + epf)
     yearly = {
         "basic": basic,
         "hra": hra,
         "additional": additional,
+        "epf": epf,
         "total_a": basic + hra + additional,
         "pf": pf,
         "pt": pt,
@@ -501,6 +507,15 @@ def fill_letter(template_path: str | os.PathLike, emp: Employee, doc_id: str, le
                 if top is not None:
                     for k, v in (("w:val", "single"), ("w:sz", "4"), ("w:space", "0"), ("w:color", "auto")):
                         top.set(qn(k), v)
+
+    # The template has no Employee EPF row: add one after Additional Allowance (copy of that row)
+    if "epf" in dict(ROW_ORDER) and not any(r.cells[0].text.strip() == "Employee EPF" for r in ann.rows):
+        add_row = next((r for r in ann.rows if r.cells[0].text.strip() == "Additional Allowance"), None)
+        if add_row is not None:
+            new_tr = copy.deepcopy(add_row._tr)
+            add_row._tr.addnext(new_tr)
+            new_row = next(r for r in ann.rows if r._tr is new_tr)
+            _cell_set(new_row.cells[0], "Employee EPF")
 
     # fill rows by their label
     labels = {label: key for key, label in ROW_ORDER}
